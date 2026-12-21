@@ -1,0 +1,169 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Performance scorecard | Christian Onaji</title>
+<style>
+*{box-sizing:border-box}
+body{margin:auto;background:#f6f6f0;color:#1c3333;font:16px/1.5 system-ui;width:min(1120px,92%);font-variant-numeric:tabular-nums}
+header,nav,.bar,footer{display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap}
+header,footer{padding:22px 0;font-size:14px}header{border-bottom:1px solid #cdd5ca}
+a{color:#075e54;text-underline-offset:4px}
+h1{font:normal clamp(36px,5vw,62px)/1.08 Georgia;letter-spacing:-.04em;margin:0}
+nav{margin:35px 0 24px}
+button,select,input{font:inherit;font-size:15px;border:1px solid #ccd6cf;border-radius:8px;background:white;color:inherit;padding:10px 13px;max-width:100%}
+button,select{cursor:pointer}button.primary{background:#134b43;color:white;border-color:#134b43}
+button:disabled{opacity:.5;cursor:default}button:hover:enabled{border-color:#087d6a}
+button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid #d99c3e}
+#cards{display:grid;grid-template-columns:1.1fr 1fr 1.2fr;gap:14px}
+article,main{border-radius:18px;padding:22px;background:white;border:1px solid #dce2dc}
+article:first-child{background:#103e3a;color:#fff;border:0}
+small,.labels{font-size:12px;text-transform:uppercase;letter-spacing:.08em;font-weight:650}
+article strong{display:block;font:normal 44px/1.15 Georgia;margin:9px 0}
+article p{font-size:14px;margin:0}#gap{font-size:29px;margin:15px 0}
+main{margin:18px 0;padding:12px 24px}h2{font-size:19px}
+.labels,.metric{display:grid;grid-template-columns:2fr .85fr .95fr .95fr 1.45fr .75fr;gap:18px;align-items:center}
+.labels{padding:12px 0;color:#61706d}
+.metric{padding:16px 0;border-top:1px solid #e1e6df}
+.metric span{font-size:13px;color:#5b716e;display:block}
+.metric input{width:100%;min-width:0;padding:9px 8px}
+.metric label{min-width:0}.metric label span{display:none}
+meter{width:100%;height:15px;display:block;accent-color:#167562}
+meter::-webkit-meter-bar{border:0;background:#e0eae5}
+meter::-webkit-meter-optimum-value{background:#167562}
+.points,.labels div:last-child{text-align:right;font-weight:650}
+#warning{color:#a73112;font-weight:650}
+#warning:empty{display:none}summary{cursor:pointer;font-weight:600}details{margin:24px 0;max-width:760px}
+footer{border-top:1px solid #cdd5ca}
+@media(max-width:800px){
+#cards{grid-template-columns:1fr 1fr}article:last-child{grid-column:span 2}
+article,main{padding:14px}article strong{font-size:32px}
+.labels{display:none}.metric{grid-template-columns:repeat(3,1fr);gap:10px}
+.metric div:first-child{grid-column:1/-1}.metric label span{display:block}
+.progress{grid-column:span 2}.bar{margin-bottom:12px}#gap{margin:6px 0}
+}
+</style>
+<header><b>Onaji &nbsp; / &nbsp; Performance tools</b><a href="https://github.com/cojboi/kpi-scorecard">Code &amp; tests ↗</a></header>
+<nav><h1>KPI scorecard</h1><select aria-label="Team template" id="team"><option>Hotel operations</option><option>Customer support</option><option>Engineering delivery</option></select></nav>
+<div id="cards" aria-live="polite">
+<article><small>Weighted score</small><strong id="total">—</strong><p id="summary"></p></article>
+<article><small>Change in points</small><strong id="change">—</strong><p id="base"></p></article>
+<article><small>Largest shortfall</small><strong id="gap">—</strong><p id="detail"></p></article>
+</div>
+<main>
+<div class="bar"><h2 id="weights">Metrics</h2><div><button id="reset">Reset</button> <button id="save">Set baseline</button> <button class="primary" id="export">Export CSV</button></div></div>
+<p role="alert" id="warning"></p>
+<div class="labels"><div>Metric</div><div>Weight %</div><div>Target</div><div>Actual</div><div>Attainment</div><div>Points</div></div>
+<div id="metrics"></div>
+</main>
+<p>Change a target, result or weight to model a scenario. Set a baseline before making edits to compare scores. Switching teams resets the example.</p>
+<details><summary>How are points calculated?</summary>
+<p>For higher-is-better metrics, divide the actual by the target. For lower-is-better metrics, divide the target by the actual. A zero actual earns full credit on a lower-is-better metric. Each ratio is capped at 100%, then multiplied by its weight.</p>
+<p>The largest shortfall is the metric with the most unearned points. A baseline records the overall score only. Changing weights or targets changes the scoring rules, so differences reflect those changes too.</p></details>
+<footer>Fictional data · Edits stay in this tab<a href="https://cojboi.github.io/">Christian John Onaji →</a></footer>
+<script type="module">
+import {score,csv} from './score.js';
+
+const examples = [
+  [['Occupancy','%',35,85,76],['Guest rating','out of 5',25,4.8,4.5],['Room turnaround','min',20,35,50,'down'],['Repeat stays','%',20,30,24]],
+  [['First reply','min',30,10,16,'down'],['Resolution','hours',30,8,10,'down'],['Satisfaction','%',25,95,91],['Tickets reopened','%',15,4,6,'down']],
+  [['Delivery time','days',30,4,5,'down'],['Deployments','per week',25,8,7],['Change failures','%',25,5,8,'down'],['Recovery time','min',20,45,40,'down']]
+];
+const el = id => document.getElementById(id);
+const show = (id,value) => el(id).textContent=value;
+const fmt = value => value.toFixed(2);
+let baseline,report,rows;
+
+function render(){
+  const data = rows.map(row=>({
+    name:row.name,direction:row.direction,weight:row.weight.valueAsNumber,
+    target:row.target.valueAsNumber,actual:row.actual.valueAsNumber
+  }));
+  show('weights','Total weight · '+data.reduce((sum,r)=>sum+(r.weight||0),0)+'%');
+  try {
+    for(const row of rows){
+      const limit = row.unit==='%' ? 100 : row.unit==='out of 5' ? 5 : Infinity;
+      if(row.actual.valueAsNumber>limit || row.target.valueAsNumber>limit)
+        throw Error(row.name+' cannot exceed '+limit+'.');
+    }
+    report=score(data);
+    baseline ??= report.total;
+    const delta=report.total-baseline;
+    show('warning','');
+    show('total',fmt(report.total)+'%');
+    show('summary',report.items.filter(r=>!r.gap&&r.weight).length+' of '+report.items.filter(r=>r.weight).length+' weighted targets met');
+    show('change',(delta>0?'+':'')+fmt(delta));
+    show('base','Baseline · '+fmt(baseline)+'%');
+    show('gap',report.priority?.name??'All targets met');
+    show('detail',report.priority?fmt(report.priority.gap)+' points available':'No remaining shortfall');
+    report.items.forEach((item,i)=>{
+      rows[i].meter.value=item.attainment;
+      rows[i].label.textContent=fmt(item.attainment*100)+'%';
+      rows[i].points.textContent=fmt(item.points);
+    });
+  } catch(error){
+    report=null;
+    show('warning',error.message);
+    for(const id of ['total','summary','change','base','gap','detail'])show(id,'—');
+    for(const row of rows){
+      row.meter.value=0;
+      row.points.textContent=row.label.textContent='—';
+    }
+  }
+  el('save').disabled=el('export').disabled=!report;
+}
+
+function load(){
+  baseline=null;
+  el('metrics').replaceChildren();
+  rows=examples[el('team').selectedIndex].map(([name,unit,weight,target,actual,direction='up'])=>{
+    const div=document.createElement('div');
+    div.className='metric';
+    const title=document.createElement('div');
+    title.textContent=name;
+    const hint=document.createElement('span');
+    hint.textContent=unit+' · '+(direction==='up'?'Higher is better':'Lower is better');
+    title.append(hint);
+    div.append(title);
+    const row={name,unit,direction};
+    for(const [field,value] of Object.entries({weight,target,actual})){
+      const label=document.createElement('label');
+      const caption=document.createElement('span');
+      caption.textContent=field==='weight'?'Weight %':field==='target'?'Target':'Actual';
+      const input=document.createElement('input');
+      input.type='number';
+      input.step=field==='weight'?'1':'any';
+      input.min=0;
+      input.value=value;
+      input.setAttribute('aria-label',name+' '+field);
+      label.append(caption,input);
+      div.append(label);
+      row[field]=input;
+    }
+    const bar=document.createElement('div');
+    bar.className='progress';
+    row.meter=document.createElement('meter');
+    row.meter.setAttribute('aria-label',name+' attainment');
+    row.label=document.createElement('span');
+    bar.append(row.label,row.meter);
+    row.points=document.createElement('div');
+    row.points.className='points';
+    div.append(bar,row.points);
+    el('metrics').append(div);
+    return row;
+  });
+  render();
+}
+el('team').onchange=el('reset').onclick=load;
+el('metrics').oninput=render;
+el('save').onclick=()=>{baseline=report.total;render()};
+el('export').onclick=()=>{
+  const anchor=document.createElement('a');
+  anchor.href=URL.createObjectURL(new Blob([csv(report)],{type:'text/csv;charset=utf-8'}));
+  anchor.download='scorecard.csv';
+  anchor.click();
+  setTimeout(()=>URL.revokeObjectURL(anchor.href),1000);
+};
+load();
+</script>
+</html>
